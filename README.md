@@ -172,7 +172,7 @@ set, overall and by species. Both use the summary table's categories and style.
 The scripts print the final supplemental LaTeX, including captions and page layout:
 S1 has side-by-side U-Net/ViT panels on one landscape page; S2 and S6 use one
 landscape page each with shared model-column headings and rotated row labels;
-S3 uses three continued landscape pages; S4 and S5 each use one portrait page.
+S3 uses three continued landscape pages; S4, S5, and S7 each use one portrait page.
 Table text is `\small`, with alternating gray rows. S1 retains validation-selection
 bolding, and S2/S3 retain validation-selection daggers without winner bolding.
 The generated fragments can be pasted directly into the active table section of
@@ -187,6 +187,7 @@ Keep the historical commented tables when replacing active blocks.
 | `S4_effect_of_pretraining.py` | S4: matched pretrained-minus-scratch Dice on test and generalization |
 | `S5_effect_of_overlapping_inference.py` | S5: matched Hann-minus-classical Dice on both evaluation splits |
 | `S6_inference_time.py` | S6: actual generalization timing runs, by initialization and inference method |
+| `S7_threshold_accuracy.py` | S7: fixed threshold Dice overall and by species and camera view on validation, test, and generalization |
 
 Run from the repository root, for example:
 
@@ -198,6 +199,7 @@ mkdir -p outputs/tables
 .venv/bin/python evaluation/S4_effect_of_pretraining.py > outputs/tables/S4.tex
 .venv/bin/python evaluation/S5_effect_of_overlapping_inference.py > outputs/tables/S5.tex
 .venv/bin/python evaluation/S6_inference_time.py > outputs/tables/S6.tex
+.venv/bin/python evaluation/S7_threshold_accuracy.py > outputs/tables/S7.tex
 ```
 
 The CSV option exports overall and species/modality statistics for every trained
