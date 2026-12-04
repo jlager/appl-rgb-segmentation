@@ -167,12 +167,20 @@ configurations on the test set, overall and by species/modality.
 `3_generalization_accuracy.py` reports them on the generalization
 set, overall and by species. Both use the summary table's categories and style.
 
+### Phenotype accuracy figure
+
+Run `.venv/bin/python evaluation/F4_phenotype_accuracy.py` to generate Figure 4 as
+`outputs/figures/F4_phenotype_accuracy.pdf` and `.png`. The script reads
+`area_per_image.csv`, `shape_per_image.csv`, and `phenotype_errors.csv` from
+`outputs/phenotypes/` and checks the eligible image counts and all 15 panel MAEs
+against the pooled trait summary.
+
 ### Supplemental tables
 
 The scripts print the final supplemental LaTeX, including captions and page layout:
 S1 has side-by-side U-Net/ViT panels on one landscape page; S2 and S6 use one
 landscape page each with shared model-column headings and rotated row labels;
-S3 uses three continued landscape pages; S4, S5, and S7 each use one portrait page.
+S3 spans three landscape pages and S8 spans two portrait pages. S4, S5, and S7 each use one portrait page.
 Table text is `\small`, with alternating gray rows. S1 retains validation-selection
 bolding, and S2/S3 retain validation-selection daggers without winner bolding.
 The generated fragments can be pasted directly into the active table section of
@@ -188,6 +196,15 @@ Keep the historical commented tables when replacing active blocks.
 | `S5_effect_of_overlapping_inference.py` | S5: matched Hann-minus-classical Dice on both evaluation splits |
 | `S6_inference_time.py` | S6: actual generalization timing runs, by initialization and inference method |
 | `S7_threshold_accuracy.py` | S7: fixed threshold Dice overall and by species and camera view on validation, test, and generalization |
+| `S8_phenotype_errors.py` | S8: errors for five mask-derived traits overall and by species and camera view |
+
+The S8 analysis compares ten mask-derived traits against manual annotations for thresholding and the
+validation-selected pretrained ResNet-50 and ViT-Base/8 models (448-pixel tiles).
+The CSVs retain all ten traits. Table S8 displays projected area, central width, central height, solidity,
+and perimeter, matching Figure 4. The first group pools all generalization images. The remaining groups
+split by species and camera/tray type, with all views of a species on the same page. Each row gives the
+eligible image count and pairs MAE with normalized MAE for each method. The lowest displayed error
+for each metric is bold, including ties.
 
 Run from the repository root, for example:
 
@@ -200,6 +217,17 @@ mkdir -p outputs/tables
 .venv/bin/python evaluation/S5_effect_of_overlapping_inference.py > outputs/tables/S5.tex
 .venv/bin/python evaluation/S6_inference_time.py > outputs/tables/S6.tex
 .venv/bin/python evaluation/S7_threshold_accuracy.py > outputs/tables/S7.tex
+```
+
+To recompute S8, use the full-resolution Boolean manual masks in
+`data/masks/<modality-species>/*.memmap` and the predicted PNGs in
+`outputs/masks/model-<run>_tile-448_inference-<mode>/generalization/<modality-species>/`.
+The generator pairs masks with split metadata, verifies each model's image-level
+Dice against its metrics CSV, and writes five analysis CSVs to `outputs/phenotypes/`.
+It reuses `phenotype_errors.csv` when present. Use `--output-dir` to choose a different CSV directory.
+
+```bash
+.venv/bin/python evaluation/S8_phenotype_errors.py --recompute > outputs/tables/S8.tex
 ```
 
 The CSV option exports overall and species/modality statistics for every trained
@@ -221,7 +249,7 @@ Arabidopsis and pennycress have only RGB2. S6 reports each measured run separate
 including both initializations, and groups rhizotron views with their RGB1/RGB2
 modality. Source filenames are recorded in the machine-readable CSV export.
 
-The LaTeX uses `xcolor` with the `table` option, `graphicx`, `geometry`,
+The LaTeX uses `xcolor` with the `table` option, `graphicx`, `multirow`, `geometry`,
 `pdflscape`, and `caption` (or `subcaption`) for continued tables. These are
 already loaded by the supplement. Landscape fragments save and restore the
 current portrait margins. Before S1, the manuscript sets supplemental numbering:
