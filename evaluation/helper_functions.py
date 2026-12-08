@@ -253,7 +253,9 @@ def tabular_lines(section, omit_columns):
         lines.append('        ' + ' & '.join(row[i] for i in keep) + r' \\')
     return lines + [r'    \end{tabular}\par', rf"    \label{{{section['label']}}}"]
 
-def print_tables(panels, layout='stacked', pages=None, row_labels=None, omit_columns=()):
+def print_tables(panels, layout='stacked', pages=None, row_labels=None, omit_columns=(),
+                 continued_caption='Definitions are given on the first page of this table.',
+                 column_labels=('U-Net', 'ViT')):
     """Render the manuscript's portrait, two-column, or shared-heading grid layout."""
     if layout not in ('stacked', 'columns', 'grid'):
         raise ValueError(f'Unknown table layout: {layout}')
@@ -274,7 +276,7 @@ def print_tables(panels, layout='stacked', pages=None, row_labels=None, omit_col
         lines += [r'\begin{table}[!ht]', r'    \centering']
         if page_index:
             lines += [r'    \ContinuedFloat',
-                      rf'    \caption{{\textbf{{{title} (continued).}} Definitions are given on the first page of this table.}}']
+                      rf'    \caption{{\textbf{{{title} (continued).}} {continued_caption}}}']
         else:
             lines += [rf'    \caption{{\textbf{{{title}.}} {caption}}}', rf'    \label{{{label}}}']
         stretch = '1.05' if layout == 'grid' else '1.25'
@@ -284,8 +286,8 @@ def print_tables(panels, layout='stacked', pages=None, row_labels=None, omit_col
             if len(indices) != 2 * len(row_labels[page_index]):
                 raise ValueError('Grid needs two model panels per row label')
             lines += [r'    \noindent\makebox[0.06\linewidth]{}%',
-                      r'    \makebox[0.46\linewidth]{\textbf{U-Net}}\hfill',
-                      r'    \makebox[0.46\linewidth]{\textbf{ViT}}\par\smallskip']
+                      rf'    \makebox[0.46\linewidth]{{\textbf{{{column_labels[0]}}}}}\hfill',
+                      rf'    \makebox[0.46\linewidth]{{\textbf{{{column_labels[1]}}}}}\par\smallskip']
         for position, index in enumerate(indices):
             section = panels[index]
             heading = section['title'].split(':', 1)[1].strip().rstrip('.')
