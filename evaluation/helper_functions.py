@@ -142,6 +142,40 @@ def load(configuration, split, mode='hann'):
         raise ValueError(f'Image set does not match {split} metadata: {path}')
     return df
 
+PHENOTYPE_SOURCES = ("manual", "threshold", "unet", "vit")
+PHENOTYPE_METHOD = "PlantCV total_edge_length"
+
+
+def is_plantcv_summary(data):
+    return not data.empty and "measurement_method" in data and data.measurement_method.eq(PHENOTYPE_METHOD).all()
+
+
+def load_phenotypes(folder):
+    """Join the four sources' area and shape measurements by generalization image."""
+    area = pd.read_csv(folder / "area_per_image.csv")
+    shape = pd.read_csv(folder / "shape_per_image.csv")
+    names = {f"{s}_px": f"{s}_projected_area_px2" for s in PHENOTYPE_SOURCES}
+    data = area[KEYS + list(names)].rename(columns=names).merge(shape, on=KEYS, validate="one_to_one")
+    if len(data) != 1000 or len(area) != len(data) or len(shape) != len(data):
+        raise ValueError("Area and shape inputs must cover the same 1,000 images")
+    return data
+
+
+def phenotype_values(data, trait):
+    """Keep even undefined values so callers can count exclusions before dropping them."""
+    columns = {f"{source}_{trait}": source for source in PHENOTYPE_SOURCES}
+    return data[list(columns)].rename(columns=columns)
+
+
+def format_phenotype_mae(trait, mae):
+    decimals = 1
+    if trait in ("solidity", "eccentricity"):
+        decimals = 3
+    elif mae >= 1000:
+        decimals = 0
+    return f"{mae:,.{decimals}f}"
+
+
 def paired_difference(positive, negative):
     """Match images and compute Dice differences in percentage points."""
     if not positive.index.is_unique or not negative.index.is_unique:

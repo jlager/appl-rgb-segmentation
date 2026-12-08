@@ -8,11 +8,11 @@ whole-image Dice, and compares U-Nets with ViT segmentation models.
 ## Setup
 
 ```bash
-uv sync
+uv sync --locked
 ```
 
 This project uses Python 3.12+ and CUDA GPUs. Training and evaluation select a
-GPU with `--device`.
+GPU with `--device`. Figure 4 and Table S8 use PlantCV 4.11.3 and run on CPU.
 
 ## Layout
 
@@ -169,11 +169,19 @@ set, overall and by species. Both use the summary table's categories and style.
 
 ### Phenotype accuracy figure
 
-Run `.venv/bin/python evaluation/F4_phenotype_accuracy.py` to generate Figure 4 as
-`outputs/figures/F4_phenotype_accuracy.pdf` and `.png`. The script reads
-`area_per_image.csv`, `shape_per_image.csv`, and `phenotype_errors.csv` from
-`outputs/phenotypes/` and checks the eligible image counts and all 15 panel MAEs
-against the pooled trait summary.
+From the repository root, rebuild Table S8 and its PlantCV measurements, then
+generate Figure 4 from the same measurements:
+
+```bash
+mkdir -p outputs/tables
+uv run --locked python evaluation/S8_phenotype_errors.py --recompute > outputs/tables/S8.tex
+uv run --locked python evaluation/F4_phenotype_accuracy.py
+```
+
+Figure 4 is written to `outputs/figures/F4_phenotype_accuracy.pdf` and `.png`.
+The figure script reads `area_per_image.csv`, `shape_per_image.csv`, and
+`phenotype_errors.csv` from `outputs/phenotypes/` and checks the eligible image
+counts and all 15 panel MAEs against the pooled trait summary.
 
 ### Supplemental tables
 
@@ -201,7 +209,15 @@ Keep the historical commented tables when replacing active blocks.
 The S8 analysis compares ten mask-derived traits against manual annotations for thresholding and the
 validation-selected pretrained ResNet-50 and ViT-Base/8 models (448-pixel tiles).
 The CSVs retain all ten traits. Table S8 displays projected area, central width, central height, solidity,
-and perimeter, matching Figure 4. The first group pools all generalization images. The remaining groups
+and perimeter, matching Figure 4. All foreground components in a mask share one plant label.
+Projected area and solidity come from PlantCV's size analysis. Perimeter uses
+`total_edge_length`, the sum of all closed contour lengths, including holes.
+Central width and height are the inclusive spans between the 2.5th and 97.5th
+percentiles of PlantCV's one-pixel column and row histograms, respectively.
+Empty masks have zero area, central spans, and perimeter. Solidity is evaluated
+only on images for which the manual mask and all three predictions are nonempty.
+
+The first group pools all generalization images. The remaining groups
 split by species and camera/tray type, with all views of a species on the same page. Each row gives the
 eligible image count and pairs MAE with normalized MAE for each method. The lowest displayed error
 for each metric is bold, including ties.
@@ -224,11 +240,8 @@ To recompute S8, use the full-resolution Boolean manual masks in
 `outputs/masks/model-<run>_tile-448_inference-<mode>/generalization/<modality-species>/`.
 The generator pairs masks with split metadata, verifies each model's image-level
 Dice against its metrics CSV, and writes five analysis CSVs to `outputs/phenotypes/`.
-It reuses `phenotype_errors.csv` when present. Use `--output-dir` to choose a different CSV directory.
-
-```bash
-.venv/bin/python evaluation/S8_phenotype_errors.py --recompute > outputs/tables/S8.tex
-```
+Without `--recompute`, S8 reuses a PlantCV summary and rebuilds a legacy summary.
+Use `--output-dir` to choose a different CSV directory for S8.
 
 The CSV option exports overall and species/modality statistics for every trained
 configuration and the threshold baseline on train, validation, test, and

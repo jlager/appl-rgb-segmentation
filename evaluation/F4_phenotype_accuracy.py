@@ -7,11 +7,11 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter
 import numpy as np
 import pandas as pd
-from helper_functions import KEYS, ROOT
+import helper_functions as helpers
 
 
-DATA = ROOT / "outputs" / "phenotypes"
-FIGURES = ROOT / "outputs" / "figures"
+DATA = helpers.ROOT / "outputs" / "phenotypes"
+FIGURES = helpers.ROOT / "outputs" / "figures"
 MODELS = {"threshold": "Threshold", "unet": "Pretrained U-Net", "vit": "Pretrained ViT"}
 SPECIES_COLORS = {
     "arabidopsis": "#0072B2",
@@ -38,26 +38,21 @@ def tick_label(value, position):
 
 
 def main():
-    area = pd.read_csv(DATA / "area_per_image.csv")
-    shape = pd.read_csv(DATA / "shape_per_image.csv")
-    sources = ["manual", *MODELS]
-    area_cols = {f"{s}_px": f"{s}_projected_area_px2" for s in sources}
-    data = shape.merge(area[KEYS + list(area_cols)].rename(columns=area_cols),
-                       on=KEYS, validate="one_to_one")
-    assert len(data) == len(shape) == len(area) == 1000
+    data = helpers.load_phenotypes(DATA)
     assert set(data["Species"]) == set(SPECIES_COLORS)
     # Interleave species so one species is not always drawn over the others.
     data = data.sample(frac=1, random_state=42)
     colors = data["Species"].map(SPECIES_COLORS)
     summary = pd.read_csv(DATA / "phenotype_errors.csv")
+    if not helpers.is_plantcv_summary(summary):
+        raise ValueError("Rebuild the PlantCV measurements with evaluation/S8_phenotype_errors.py --recompute")
     pooled = summary.query("species == 'All' and modality == 'All'").set_index("trait")
 
     fig, axes = plt.subplots(3, 5, figsize=(12, 7.6), sharex="col", sharey="col")
     fig.subplots_adjust(left=0.095, right=0.99, bottom=0.14, top=0.94,
                         wspace=0.27, hspace=0.12)
     for col, (trait, (label, ticks)) in enumerate(TRAITS.items()):
-        values = data[[f"{s}_{trait}" for s in sources]].dropna()
-        values.columns = sources
+        values = helpers.phenotype_values(data, trait).dropna()
         assert len(values) == pooled.loc[trait, "common_n"]
         upper = max(values.to_numpy().max(), ticks[-1])
         pad = upper * 0.035
@@ -66,8 +61,7 @@ def main():
             ax = axes[row, col]
             mae = (values[model] - values.manual).abs().mean()
             np.testing.assert_allclose(mae, pooled.loc[trait, f"{model}_mae"])
-            mae_text = f"{mae:.3f}" if trait == "solidity" else (
-                f"{mae:,.0f}" if mae >= 1000 else f"{mae:,.1f}")
+            mae_text = helpers.format_phenotype_mae(trait, mae)
             ax.set_axisbelow(True)
             ax.grid(color="#e3e7e9", linewidth=0.55)
             ax.scatter(values[model], values.manual, s=7, c=colors.loc[values.index],

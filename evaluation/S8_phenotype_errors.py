@@ -1,6 +1,10 @@
-"""S8: errors in image-derived phenotype measurements on the generalization set."""
+"""S8: errors in PlantCV phenotype measurements on the generalization set.
+
+Recompute from masks with: uv run python evaluation/S8_phenotype_errors.py --recompute
+"""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -13,9 +17,10 @@ import config
 
 TITLE = 'Phenotype accuracy by species and modality'
 CAPTION = (
+    'Perimeter is PlantCV total edge length. '
     r'For each of the five traits, paired columns report mean absolute error (MAE) against manual masks and normalized MAE (\%). '
     r'$n$ is the number of eligible images. RGB1 and RGB2 denote side and top views, respectively.'
-    ' For each trait, the lowest displayed MAE and normalized MAE across methods are bold, including ties.'
+    ' For each trait, the lowest displayed MAE and normalized MAE across methods are shown in bold, including ties.'
 )
 DISPLAYED_TRAITS = {
     'projected_area_px2': 'Projected area (px$^2$)',
@@ -45,30 +50,33 @@ def central_span(counts):
 
 
 def measure_shape(mask):
-    x, y, w, h = cv2.boundingRect(mask)
-    if not w:
-        return dict(zip(TRAITS, [0, 0, 0, 0, 0, np.nan, 0, np.nan, np.nan]))
-    crop = mask[y:y+h, x:x+w]
-    rows = crop.sum(axis=1, dtype=np.int64)
-    cols = crop.sum(axis=0, dtype=np.int64)
-    # Only the leftmost and rightmost pixel in an occupied row can extend the hull.
-    ys = np.flatnonzero(rows)
-    left = crop.argmax(axis=1)[ys]
-    right = w - 1 - crop[:, ::-1].argmax(axis=1)[ys]
-    points = np.column_stack((np.r_[left, right], np.tile(ys, 2))).astype(np.int32)
-    hull = cv2.convexHull(points).reshape(-1, 2)
-    corners = np.concatenate([hull + np.int32(offset) for offset in [(0, 0), (1, 0), (0, 1), (1, 1)]])
-    hull_area = cv2.contourArea(cv2.convexHull(corners))
-    perimeter = (np.count_nonzero(crop[1:] != crop[:-1]) + np.count_nonzero(crop[:, 1:] != crop[:, :-1])
-                 + int(rows[0] + rows[-1] + cols[0] + cols[-1]))
-    m = cv2.moments(crop, binaryImage=True)
-    diff = m["mu20"] - m["mu02"]
-    gap = np.hypot(diff, 2 * m["mu11"])
-    total = m["mu20"] + m["mu02"]
-    eccentricity = np.sqrt(min(1., 2 * gap / (total + gap))) if total > 0 else np.nan
-    angle = np.degrees(np.arctan2(2 * m["mu11"], diff)) / 2 % 180 if gap > 1e-10 * total else np.nan
-    return dict(zip(TRAITS, [w, h, central_span(cols), central_span(rows), hull_area,
-                             rows.sum() / hull_area, perimeter, eccentricity, angle]))
+    from plantcv import plantcv as pcv
+
+    pcv.outputs.clear()
+    pcv.analyze.size(img=mask, labeled_mask=mask, label="plant")
+    obs = pcv.outputs.observations["plant_1"]
+    # Empty masks have undefined solidity and ellipse traits in the validation.
+    occupied = mask.any()
+    traits = {
+        "px": int(obs["area"]["value"]),
+        "width_px": obs["width"]["value"],
+        "vertical_span_px": obs["height"]["value"],
+        "hull_area_px2": obs["convex_hull_area"]["value"],
+        "solidity": obs["solidity"]["value"] if occupied else np.nan,
+        "perimeter_px": obs["total_edge_length"]["value"],
+        "eccentricity": obs["ellipse_eccentricity"]["value"] if occupied else np.nan,
+        # Convert the fitted ellipse angle to its major-axis direction.
+        "orientation_deg": (obs["ellipse_angle"]["value"] + 90) % 180 if occupied else np.nan,
+    }
+    for direction, axis, trait in (("across", "x", "central_width_px"),
+                                   ("down", "y", "central_vertical_span_px")):
+        if occupied:
+            pcv.analyze.distribution(mask, direction=direction, bin_size=1, label="plant")
+            counts = pcv.outputs.observations["plant_1"][f"{axis}_frequencies"]["value"]
+            traits[trait] = central_span(np.asarray(counts))
+        else:
+            traits[trait] = 0
+    return traits
 
 
 def pair_masks(split, manual_root):
@@ -100,6 +108,46 @@ def pair_masks(split, manual_root):
     return paths
 
 
+def measure_pair(pair, manual_root, pred_roots):
+    path, candidates = pair
+    file = manual_root / path
+    species, modality, _ = candidates.index[0]
+    shape = ((config.RGB1_HEIGHT, config.RGB1_WIDTH) if modality.startswith("rgb1")
+             else (config.RGB2_HEIGHT, config.RGB2_WIDTH))
+    dtype = np.dtype(config.MASK_DTYPE)
+    if file.stat().st_size != shape[0] * shape[1] * dtype.itemsize:
+        raise ValueError(f"Invalid manual mask size: {file}")
+    manual = np.memmap(file, dtype=dtype, mode="r", shape=shape)
+    manual_shape = measure_shape(manual.view(np.uint8))
+    area = manual_shape.pop("px")
+    manual_count = np.count_nonzero(manual)
+    row = {"Species": species, "Modality": modality,
+           "manual_file": file.relative_to(helpers.ROOT).as_posix(), "manual_px": area}
+    traits = {f"manual_{key}": value for key, value in manual_shape.items()}
+    for model, root in pred_roots.items():
+        pred_file = root / path.with_suffix(config.MASK_EXT)
+        if not pred_file.is_file():
+            raise FileNotFoundError(pred_file)
+        image = cv2.imread(str(pred_file), cv2.IMREAD_GRAYSCALE)
+        if image is None or image.shape != shape:
+            raise ValueError(f"Invalid {model} mask: {pred_file}")
+        pred = image > 127
+        pred_shape = measure_shape(pred.view(np.uint8))
+        count = pred_shape.pop("px")
+        for key, value in pred_shape.items():
+            traits[f"{model}_{key}"] = value
+        dice = (2 * np.count_nonzero(pred & manual) + 1e-6) / (np.count_nonzero(pred) + manual_count + 1e-6)
+        col = f"{model}_dice"
+        candidates = candidates[np.isclose(candidates[col], dice, atol=1e-8, rtol=0)]
+        row[col] = dice
+        row[f"{model}_px"] = count
+        row[f"{model}_abs_error_px"] = abs(count - area)
+    if len(candidates) != 1:
+        raise ValueError(f"{len(candidates)} matching image keys for {path}")
+    row["File Name"] = candidates.index[0][2]
+    return row, traits
+
+
 def measure_masks(out):
     metadata = helpers.metadata_index("generalization").to_frame(index=False)
     split = metadata.set_index(helpers.KEYS, verify_integrity=True)
@@ -114,48 +162,13 @@ def measure_masks(out):
         run = f"{backbone}_{initialization}" if initialization else backbone
         pred_roots[model] = helpers.ROOT / config.PRED_MASK_DIR.format(run, tile, mode) / "generalization"
 
-    def measure_pair(pair):
-        path, candidates = pair
-        file = manual_root / path
-        species, modality, _ = candidates.index[0]
-        shape = ((config.RGB1_HEIGHT, config.RGB1_WIDTH) if modality.startswith("rgb1")
-                 else (config.RGB2_HEIGHT, config.RGB2_WIDTH))
-        dtype = np.dtype(config.MASK_DTYPE)
-        if file.stat().st_size != shape[0] * shape[1] * dtype.itemsize:
-            raise ValueError(f"Invalid manual mask size: {file}")
-        manual = np.memmap(file, dtype=dtype, mode="r", shape=shape)
-        area = int(np.count_nonzero(manual))
-        row = {"Species": species, "Modality": modality,
-               "manual_file": file.relative_to(helpers.ROOT).as_posix(), "manual_px": area}
-        traits = {f"manual_{key}": value for key, value in measure_shape(manual.view(np.uint8)).items()}
-        for model, root in pred_roots.items():
-            pred_file = root / path.with_suffix(config.MASK_EXT)
-            if not pred_file.is_file():
-                raise FileNotFoundError(pred_file)
-            image = cv2.imread(str(pred_file), cv2.IMREAD_GRAYSCALE)
-            if image is None or image.shape != shape:
-                raise ValueError(f"Invalid {model} mask: {pred_file}")
-            pred = image > 127
-            for key, value in measure_shape(pred.view(np.uint8)).items():
-                traits[f"{model}_{key}"] = value
-            count = int(np.count_nonzero(pred))
-            dice = (2 * np.count_nonzero(pred & manual) + 1e-6) / (count + area + 1e-6)
-            col = f"{model}_dice"
-            candidates = candidates[np.isclose(candidates[col], dice, atol=1e-8, rtol=0)]
-            row[col] = dice
-            row[f"{model}_px"] = count
-            row[f"{model}_abs_error_px"] = abs(count - area)
-        if len(candidates) != 1:
-            raise ValueError(f"{len(candidates)} matching image keys for {path}")
-        row["File Name"] = candidates.index[0][2]
-        return row, traits
-
     paths = pair_masks(split, manual_root)
     if len(paths) != len(split):
         raise ValueError(f"Found {len(paths)} manual masks for {len(split)} split images")
-    cv2.setNumThreads(1)
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        area_rows, shape_rows = zip(*pool.map(measure_pair, paths))
+    # PlantCV stores observations globally, so each worker needs its own process.
+    worker = partial(measure_pair, manual_root=manual_root, pred_roots=pred_roots)
+    with ProcessPoolExecutor(max_workers=4, initializer=cv2.setNumThreads, initargs=(1,)) as pool:
+        area_rows, shape_rows = zip(*pool.map(worker, paths))
     results = pd.DataFrame(area_rows)
     if (not results.manual_file.is_unique or len(results) != len(split)
             or len(results.set_index(helpers.KEYS, verify_integrity=True).index.symmetric_difference(split.index))):
@@ -172,50 +185,20 @@ def measure_masks(out):
         summaries.append(summary)
     out.mkdir(parents=True, exist_ok=True)
     results.to_csv(out / "area_per_image.csv", index=False)
-    summary = pd.DataFrame(summaries)
-    summary.to_csv(out / "area_summary.csv", index=False)
+    pd.DataFrame(summaries).to_csv(out / "area_summary.csv", index=False)
     shapes = pd.concat([results[helpers.KEYS], pd.DataFrame(shape_rows)], axis=1)
-    return metadata.merge(shapes, on=helpers.KEYS, validate="one_to_one")
-
-
-def write_shape_summary(data, out):
-    summaries = []
-    for (species, modality), group in [(("All", "All"), data), *data.groupby(helpers.KEYS[:2])]:
-        for trait in TRAITS:
-            vals = group[[f"{m}_{trait}" for m in ("manual", *RUNS)]].copy()
-            vals.columns = ["manual", *RUNS]
-            valid = vals.notna()
-            diff = vals.dropna().drop(columns="manual").sub(vals.dropna().manual, axis=0).abs()
-            if trait == "orientation_deg":
-                diff = np.minimum(diff, 180 - diff)
-            result = dict(species=species, modality=modality, trait=trait, images=len(group), common_n=len(diff))
-            for method in RUNS:
-                result[f"{method}_mae"] = diff[method].mean()
-                result[f"{method}_median_ae"] = diff[method].median()
-                result[f"{method}_undefined"] = int((~valid[method]).sum())
-            result["manual_undefined"] = int((~valid.manual).sum())
-            result["vit_closer"] = int((diff.vit < diff.unet).sum())
-            result["unet_closer"] = int((diff.unet < diff.vit).sum())
-            summaries.append(result)
-    data.to_csv(out / "shape_per_image.csv", index=False)
-    pd.DataFrame(summaries).to_csv(out / "shape_summary.csv", index=False)
+    metadata.merge(shapes, on=helpers.KEYS, validate="one_to_one").to_csv(out / "shape_per_image.csv", index=False)
 
 
 def summarize_errors(folder):
-    sources = ["manual", *RUNS]
-    area = pd.read_csv(folder / "area_per_image.csv")
-    shape = pd.read_csv(folder / "shape_per_image.csv")
-    area = area[helpers.KEYS + [f"{s}_px" for s in sources]].rename(
-        columns={f"{s}_px": f"{s}_projected_area_px2" for s in sources})
-    data = shape.merge(area, on=helpers.KEYS, how="outer", validate="one_to_one", indicator=True)
-    if len(data) != 1000 or not data["_merge"].eq("both").all():
-        raise ValueError("Area and shape inputs must cover the same 1,000 images")
-
+    """Write shape diagnostics and return the MAE table from the same per-image errors."""
+    data = helpers.load_phenotypes(folder)
+    shape_rows = []
     rows = []
     for (species, modality), group in [(("All", "All"), data), *data.groupby(helpers.KEYS[:2])]:
         for trait in ("projected_area_px2", *TRAITS):
-            values = group[[f"{s}_{trait}" for s in sources]].dropna()
-            values.columns = sources
+            raw = helpers.phenotype_values(group, trait)
+            values = raw.dropna()
             errors = values[list(RUNS)].sub(values.manual, axis=0).abs()
             scale_name = "manual_IQR"
             scale = values.manual.quantile(.75) - values.manual.quantile(.25)
@@ -230,17 +213,18 @@ def summarize_errors(folder):
                 row[f"{model}_mae"] = mae[model]
                 row[f"{model}_normalized_mae_pct"] = 100 * mae[model] / scale if scale > 0 else np.nan
             rows.append(row)
+            if trait != "projected_area_px2":
+                shape = dict(species=species, modality=modality, trait=trait, images=len(group), common_n=len(values))
+                for model in RUNS:
+                    shape[f"{model}_mae"] = mae[model]
+                    shape[f"{model}_median_ae"] = errors[model].median()
+                    shape[f"{model}_undefined"] = raw[model].isna().sum()
+                shape["manual_undefined"] = raw.manual.isna().sum()
+                shape["vit_closer"] = (errors.vit < errors.unet).sum()
+                shape["unet_closer"] = (errors.unet < errors.vit).sum()
+                shape_rows.append(shape)
+    pd.DataFrame(shape_rows).to_csv(folder / "shape_summary.csv", index=False)
     return pd.DataFrame(rows)
-
-
-def format_mae(row, model):
-    mae = row[f'{model}_mae']
-    decimals = 1
-    if row.name in ('solidity', 'eccentricity'):
-        decimals = 3
-    elif mae >= 1000:
-        decimals = 0
-    return f"{mae:,.{decimals}f}"
 
 
 def bold_lowest(scores):
@@ -259,12 +243,12 @@ def main() -> None:
     args = parser.parse_args()
     folder = args.output_dir
     summary_path = folder / 'phenotype_errors.csv'
-    if args.recompute or not summary_path.exists():
-        shapes = measure_masks(folder)
-        write_shape_summary(shapes, folder)
-        summarize_errors(folder).to_csv(summary_path, index=False)
-    data = pd.read_csv(summary_path)
-    models = ('threshold', 'unet', 'vit')
+    data = pd.read_csv(summary_path) if summary_path.exists() else pd.DataFrame()
+    if args.recompute or not helpers.is_plantcv_summary(data):
+        measure_masks(folder)
+        data = summarize_errors(folder)
+        data["measurement_method"] = helpers.PHENOTYPE_METHOD
+        data.to_csv(summary_path, index=False)
     headers = [r'\shortstack{Species\\Modality}', 'Trait', '$n$']
     for name in ('Threshold', 'U-Net', 'ViT'):
         for metric in ('MAE', r'Norm. MAE (\%)'):
@@ -304,8 +288,8 @@ def main() -> None:
                 if index == len(DISPLAYED_TRAITS) - 1:
                     group_cell += rf'\multirow{{-{len(DISPLAYED_TRAITS)}}}{{*}}{{\rotatebox{{90}}{{\bfseries\shortstack{{{heading}}}}}}}'
                 cells = [group_cell, label, str(int(row.common_n))]
-                raw = bold_lowest([format_mae(row, model) for model in models])
-                normalized = bold_lowest([f'{row[f"{model}_normalized_mae_pct"]:.1f}' for model in models])
+                raw = bold_lowest([helpers.format_phenotype_mae(trait, row[f"{model}_mae"]) for model in RUNS])
+                normalized = bold_lowest([f'{row[f"{model}_normalized_mae_pct"]:.1f}' for model in RUNS])
                 for pair in zip(raw, normalized):
                     cells.extend(pair)
                 if index % 2 == 0:
