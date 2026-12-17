@@ -11,8 +11,9 @@ whole-image Dice, and compares U-Nets with ViT segmentation models.
 uv sync --locked
 ```
 
-This project uses Python 3.12+ and CUDA GPUs. Training and evaluation select a
-GPU with `--device`. Figure 4 and Table S8 use PlantCV 4.11.3 and run on CPU.
+This project uses Python 3.12+. Reproducing the tables and Figure 4 from CSVs
+runs on CPU. Training and inference select a CUDA GPU with `--device`.
+Recomputing phenotype measurements from masks uses PlantCV 4.11.3.
 
 ## Layout
 
@@ -27,6 +28,13 @@ outputs/           logs and metrics
 ```
 
 ## Data
+
+Images, manual masks, and predicted masks are proprietary and are not distributed
+with this repository. The committed split metadata and numerical results in
+`outputs/metrics/`, `outputs/logs/`, and `outputs/phenotypes/` support reproduction
+of the tables and Figure 4. Image identifiers use APPL artifact keys.
+Preprocessing, training, inference, and recomputing phenotype measurements from
+masks require private inputs.
 
 Expected raw inputs:
 
@@ -152,9 +160,16 @@ Splits are `train`, `val`, `test`, and `generalization`.
 
 ## Summaries
 
-Run scripts in `evaluation/` from that directory. They read `../outputs/logs`,
-`../outputs/metrics`, and `../data/metadata`, then show plots or print LaTeX
-tables.
+Run the following commands from the repository root after setup. They use the
+committed numerical results and split metadata, with no images, masks, or
+checkpoints required. Generated tables and figures remain ignored by Git.
+
+```bash
+mkdir -p outputs/tables
+uv run --locked python evaluation/1_segmentation_accuracy.py > outputs/tables/1_segmentation_accuracy.tex
+uv run --locked python evaluation/2_testing_accuracy.py > outputs/tables/2_testing_accuracy.tex
+uv run --locked python evaluation/3_generalization_accuracy.py > outputs/tables/3_generalization_accuracy.tex
+```
 
 `1_segmentation_accuracy.py` prints a LaTeX summary for the threshold baseline
 and scratch/pretrained U-Net and ViT categories. It selects each category's highest
@@ -169,12 +184,12 @@ set, overall and by species. Both use the summary table's categories and style.
 
 ### Phenotype accuracy figure
 
-From the repository root, rebuild Table S8 and its PlantCV measurements, then
-generate Figure 4 from the same measurements:
+From the repository root, regenerate Table S8 and Figure 4 from the committed
+phenotype measurements:
 
 ```bash
 mkdir -p outputs/tables
-uv run --locked python evaluation/S8_phenotype_errors.py --recompute > outputs/tables/S8.tex
+uv run --locked python evaluation/S8_phenotype_errors.py > outputs/tables/S8.tex
 uv run --locked python evaluation/F4_phenotype_accuracy.py
 ```
 
@@ -226,21 +241,25 @@ Run from the repository root, for example:
 
 ```bash
 mkdir -p outputs/tables
-.venv/bin/python evaluation/S1_segmentation_accuracy.py --results-csv outputs/tables/supplement_results.csv > outputs/tables/S1.tex
-.venv/bin/python evaluation/S2_testing_accuracy_by_species_modality.py > outputs/tables/S2.tex
-.venv/bin/python evaluation/S3_generalization_accuracy_by_species_modality.py > outputs/tables/S3.tex
-.venv/bin/python evaluation/S4_effect_of_pretraining.py > outputs/tables/S4.tex
-.venv/bin/python evaluation/S5_effect_of_overlapping_inference.py > outputs/tables/S5.tex
-.venv/bin/python evaluation/S6_inference_time.py > outputs/tables/S6.tex
-.venv/bin/python evaluation/S7_threshold_accuracy.py > outputs/tables/S7.tex
+uv run --locked python evaluation/S1_segmentation_accuracy.py --results-csv outputs/tables/supplement_results.csv > outputs/tables/S1.tex
+uv run --locked python evaluation/S2_testing_accuracy_by_species_modality.py > outputs/tables/S2.tex
+uv run --locked python evaluation/S3_generalization_accuracy_by_species_modality.py > outputs/tables/S3.tex
+uv run --locked python evaluation/S4_effect_of_pretraining.py > outputs/tables/S4.tex
+uv run --locked python evaluation/S5_effect_of_overlapping_inference.py > outputs/tables/S5.tex
+uv run --locked python evaluation/S6_inference_time.py > outputs/tables/S6.tex
+uv run --locked python evaluation/S7_threshold_accuracy.py > outputs/tables/S7.tex
 ```
 
-To recompute S8, use the full-resolution Boolean manual masks in
+To recompute the phenotype measurements, pass `--recompute` to
+`evaluation/S8_phenotype_errors.py`. This requires the private full-resolution
+Boolean manual masks in
 `data/masks/<modality-species>/*.memmap` and the predicted PNGs in
 `outputs/masks/model-<run>_tile-448_inference-<mode>/generalization/<modality-species>/`.
 The generator pairs masks with split metadata, verifies each model's image-level
 Dice against its metrics CSV, and writes five analysis CSVs to `outputs/phenotypes/`.
-Without `--recompute`, S8 reuses a PlantCV summary and rebuilds a legacy summary.
+Without `--recompute`, S8 reads the committed PlantCV summary. If the summary is
+missing or uses a legacy measurement method, S8 attempts to recompute it from
+private masks.
 Use `--output-dir` to choose a different CSV directory for S8.
 
 The CSV option exports overall and species/modality statistics for every trained
