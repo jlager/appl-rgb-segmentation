@@ -4,6 +4,41 @@ Code and numerical results for *Vision transformers enable advanced plant phenot
 
 This repository compares fixed color thresholding, U-Nets, and vision transformers for binary plant segmentation using images from Oak Ridge National Laboratory’s Advanced Plant Phenotyping Laboratory (APPL).
 
+<table>
+  <tr>
+    <td width="19.33%" align="center"><strong>Input</strong></td>
+    <td width="26.89%" align="center"><strong>Image</strong></td>
+    <td width="26.89%" align="center"><strong>Accumulated weight</strong></td>
+    <td width="26.89%" align="center"><strong>Accumulated mask</strong></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/assets/rgb-tile.png" width="180" alt="An RGB image tile containing poplar leaves against a blue background">
+    </td>
+    <td colspan="3" rowspan="5" align="center" valign="top">
+      <img src="docs/assets/hann-tiling-inference.gif" width="100%" alt="Animated overlapping inference on a side-view poplar image: tiles move across the image, Hann weights accumulate, and weighted segmentation predictions combine into a whole-plant mask">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Output</strong></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/assets/predicted-tile.png" width="180" alt="The corresponding binary plant segmentation tile">
+    </td>
+  </tr>
+  <tr>
+    <td align="center"><strong>Weight</strong></td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="docs/assets/hann-window.png" width="180" alt="A two-dimensional Hann window with greatest weight at the center and decreasing weight toward the edges">
+    </td>
+  </tr>
+</table>
+
+Overlapping image tiles are segmented independently. A 2D Hann window emphasizes each tile's center, blending overlapping predictions before the final mask is formed.
+
 ## Setup
 
 Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
@@ -20,7 +55,7 @@ Run all commands below from the repository root. Generating tables and Figure 4 
 
 The repository includes split metadata, training logs, image-level segmentation metrics, and phenotype measurements. These files support regeneration of the numerical tables and Figure 4.
 
-Images, segmentation masks, and trained checkpoints are not included. Preprocessing, training, inference, and recomputing phenotype measurements from masks require those additional inputs.
+Apart from the illustrative examples above, images, segmentation masks, and trained checkpoints are not included. Preprocessing, training, inference, and recomputing phenotype measurements from masks require those additional inputs.
 
 ```text
 data/metadata/        Training, validation, test, and generalization splits
