@@ -206,3 +206,16 @@ uv run --locked python evaluation/F4_phenotype_accuracy.py
 ```
 
 Measurements use PlantCV 4.11.3. Without `--recompute`, the S8 script uses the included phenotype summary.
+
+## Citation
+
+```bibtex
+@article{milligan2026vision,
+    author = {Milligan, Janou and Seethepalli, Anand and Tsaris, Aristeidis and Wang, Xiao and York, Larry and Lagergren, John},
+    title = {{Vision Transformers Enable Advanced Plant Phenotyping in Controlled Environments}},
+    journal = {bioRxiv},
+    year = {2026},
+    doi = {10.64898/2026.09.04.748299},
+    url = {https://doi.org/10.64898/2026.09.04.748299},
+}
+```
