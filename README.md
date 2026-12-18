@@ -13,7 +13,7 @@ This repository compares fixed color thresholding, U-Nets, and vision transforme
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/assets/rgb-tile.png" width="180" alt="An RGB image tile containing poplar leaves against a blue background">
+      <img src="docs/assets/rgb-tile-white.svg" width="180" alt="An RGB image tile containing poplar leaves against a blue background">
     </td>
     <td colspan="3" rowspan="5" align="center" valign="top">
       <img src="docs/assets/hann-tiling-inference.gif" width="100%" alt="Animated overlapping inference on a side-view poplar image: tiles move across the image, Hann weights accumulate, and weighted segmentation predictions combine into a whole-plant mask">
@@ -24,7 +24,7 @@ This repository compares fixed color thresholding, U-Nets, and vision transforme
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/assets/predicted-tile.png" width="180" alt="The corresponding binary plant segmentation tile">
+      <img src="docs/assets/predicted-tile-white.svg" width="180" alt="The corresponding binary plant segmentation tile">
     </td>
   </tr>
   <tr>
@@ -32,12 +32,31 @@ This repository compares fixed color thresholding, U-Nets, and vision transforme
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="docs/assets/hann-window.png" width="180" alt="A two-dimensional Hann window with greatest weight at the center and decreasing weight toward the edges">
+      <img src="docs/assets/hann-window-white.svg" width="180" alt="A two-dimensional Hann window with greatest weight at the center and decreasing weight toward the edges">
     </td>
   </tr>
 </table>
 
 Overlapping image tiles are segmented independently. A 2D Hann window emphasizes each tile's center, blending overlapping predictions before the final mask is formed.
+
+## Model architectures
+
+Both model families segment image tiles and reconstruct a full-image mask using the same inference pipeline. Encoders can be initialized from pretrained weights or trained from scratch.
+
+### Vision transformer
+
+![Vision transformer segmentation architecture: RGB images are divided into tiles, encoded by transformer blocks, and decoded into segmentation predictions.](docs/assets/vit-architecture.png)
+
+A ViT encoder represents each tile as image patches. A convolutional decoder upsamples the encoded features to produce a prediction for each pixel.
+
+<details>
+<summary>Compare the U-Net architecture</summary>
+
+![U-Net segmentation architecture: a ResNet encoder extracts features at multiple scales, and a U-Net decoder combines them through skip connections to produce segmentation predictions.](docs/assets/unet-architecture.png)
+
+The U-Net baseline uses a ResNet encoder and a decoder with skip connections to recover spatial detail.
+
+</details>
 
 ## Setup
 
